@@ -18,8 +18,9 @@ backend checks optional instruction support separately.
 The contract is the first overflowing `i64` prefix in row-major order.
 Kernels may reorder additions only when a magnitude bound proves all
 prefixes fit. A failure reports its zero-based row and column and discards
-the partial buffer. The original `infer_scalar` uses checked addition and
-subtraction. `Backend::Reference` uses `reference_infer` with independent
+the partial buffer. The deprecated `infer_scalar` remains available for
+historical comparisons. Production callers should use `infer`.
+`Backend::Reference` uses `reference_infer` with independent
 `i128` multiplication and prefix checks.
 
 Dense `Weight` uses one host octet with tags 0, 1 and 2 for −1, 0 and +1.
@@ -69,7 +70,7 @@ signed result.
 
 All other x86-64 cases use a checked assembly loop. The loop tests overflow
 immediately after ADD or SUB and handles `i64::MIN` directly. Explicit Rust
-on this target uses `infer_scalar`.
+on this target uses the private checked portable loop.
 
 ## Packed host projections
 

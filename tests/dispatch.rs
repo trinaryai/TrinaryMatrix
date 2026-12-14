@@ -34,7 +34,9 @@ fn dense_default_selects_by_target_shape_and_range() {
         assert_eq!(m.infer(&x), expected);
         assert_eq!(m.infer_with(Backend::Auto, &x), expected);
         assert_eq!(m.infer_with(selected, &x), expected);
-        assert_eq!(m.infer_scalar(&x), expected);
+        #[expect(deprecated, reason = "legacy compatibility is covered explicitly")]
+        let legacy = m.infer_scalar(&x);
+        assert_eq!(legacy, expected);
     }
 }
 

@@ -33,7 +33,9 @@ mod darwin {
             }
             #[cfg(not(trinary_pristine))]
             {
-                c.original.infer_scalar(x).unwrap()
+                #[expect(deprecated, reason = "historical benchmark control only")]
+                let original = c.original.infer_scalar(x);
+                original.unwrap()
             }
         }),
         ("fast_rust", |c, x| c.matrix.infer_fast_rust(x).unwrap()),

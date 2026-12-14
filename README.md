@@ -14,7 +14,8 @@ an independent multiplication reference and a standalone TrinaryASM emitter.
 ## Upgrading from the scalar API
 
 Existing `Matrix::infer` calls use automatic CPU dispatch and keep the same
-checked prefix arithmetic. Use `infer_scalar` to request the original loop.
+checked prefix arithmetic. Replace deprecated `m.infer_scalar(&x)` calls
+with `m.infer(&x)`. For independent verification use `m.reference_infer(&x)`.
 Packed storage is opt-in and requires `PackedMatrix`. Callers that match
 `Error` exhaustively should handle the new variants `UnsupportedBackend`,
 `PackedColumns`, `InvalidPackedTag` and `OutputLength`.
@@ -41,8 +42,8 @@ See [CPU dispatch and arithmetic bounds](docs/ASSEMBLY.md).
 `Matrix::new` checks positive dimensions, shape multiplication, exact
 weight count and each mathematical weight in order. Every row prefix must
 fit in `i64`. Overflow reports the first row and column even when later
-terms would cancel it. No partial result escapes. `infer_scalar` retains
-the original checked add/subtract loop. `reference_infer` multiplies in
+terms would cancel it. No partial result escapes. The portable fallback
+uses checked addition and subtraction. `reference_infer` multiplies in
 `i128` and checks every prefix against the same `i64` limits.
 
 ## Packed inference

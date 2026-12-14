@@ -220,7 +220,7 @@ impl Matrix {
             #[cfg(target_arch = "aarch64")]
             Backend::Rust => self.infer_fast_rust(input),
             #[cfg(not(target_arch = "aarch64"))]
-            Backend::Rust => self.infer_scalar(input),
+            Backend::Rust => self.checked_portable(input),
             #[cfg(target_arch = "aarch64")]
             Backend::Arm64 => self.infer_asm(input),
             #[cfg(target_arch = "x86_64")]
@@ -229,9 +229,18 @@ impl Matrix {
         }
     }
 
-    /// Original portable add, skip and subtract implementation.
+    /// Compatibility entry point for historical scalar measurements.
+    #[deprecated(
+        note = "use Matrix::infer for automatic CPU dispatch or Matrix::reference_infer for verification"
+    )]
     pub fn infer_scalar(&self, input: &[i64]) -> Result<Vec<i64>, Error> {
         self.validate_input(input)?;
+        self.checked_portable(input)
+    }
+
+    // Call only after input validation. This is also the checked fallback
+    // for targets without a specialized Rust kernel.
+    fn checked_portable(&self, input: &[i64]) -> Result<Vec<i64>, Error> {
         let mut output = Vec::with_capacity(self.rows);
         for (row, weights) in self.weights.chunks_exact(self.columns).enumerate() {
             let mut sum = 0_i64;
