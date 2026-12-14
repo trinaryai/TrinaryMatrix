@@ -1,0 +1,11 @@
+; Host sets Word33 input addresses 0..2 and packed weights 3..5.
+; For the demo use 4,-2,3 and -2,11,-8 (low trit first).
+; Each reduction checks the complete row. Output addresses 6..8.
+CONST r0, 0, 33
+PDOTX r1, r0, r0, 0, 3, 3, 1, 3, 66
+STORE r1, 6
+PDOTX r1, r0, r0, 0, 3, 4, 1, 3, 66
+STORE r1, 7
+PDOTX r1, r0, r0, 0, 3, 5, 1, 3, 66
+STORE r1, 8
+HALT

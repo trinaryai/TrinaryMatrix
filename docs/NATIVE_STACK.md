@@ -1,6 +1,6 @@
 # Native-stack sequence
 
-This repository currently contains a Rust host mathematical simulator. It is a
+The core of this repository is a Rust host mathematical simulator. It is a
 verification starting point, not an emulated native machine. Host `i8`, `i64`,
 `i128`, `usize`, Rust memory layouts, files, and process I/O do not define target
 representations or native services. The host reference must remain outside the
@@ -32,3 +32,8 @@ ISA v0.2 stays open until evidence and review gates pass. Representing current
 opcodes, establishing native platform capability, and completing the guest
 software stack are separate claims. A correct host simulation establishes none
 of the latter two, and it establishes no physical device efficiency.
+
+The [host kernels](ASSEMBLY.md) cover dense and packed CPU execution.
+The [guest emitter](GUEST_V1.md) generates a bounded matrix-vector program
+and initial RAM for an external assembler and machine. The native platform
+gates and ISA v0.2 remain open.

@@ -6,3 +6,6 @@ publish = false
 description = "A small host-side reference simulator for ternary-weight matrix-vector inference"
 
 [dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(trinary_pristine)'] }
