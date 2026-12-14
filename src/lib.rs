@@ -1,4 +1,4 @@
-//! Host-side mathematical simulator, with no guest ISA or hardware implementation.
+//! Checked ternary matrix inference with host kernels and a separate guest emitter.
 //!
 //! A row computes `sum(weight[column] * input[column])` in column order.
 //! Activations and partial sums use checked host `i64` arithmetic. A prefix
@@ -6,8 +6,38 @@
 
 use std::fmt;
 
+pub mod guest;
+mod packed;
+pub use packed::{PackedInput, PackedMatrix, MAX_PACKED_COLUMNS};
+
+/// CPU engine selection. Guest program generation is separate via [guest::compile].
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Backend {
+    /// Choose a supported kernel using the shape, input range and architecture.
+    #[default]
+    Auto,
+    /// Independent checked multiplication.
+    Reference,
+    /// Portable Rust with NEON intrinsics on supported ARM64 CPUs.
+    Rust,
+    /// Handwritten AArch64 kernels.
+    Arm64,
+    /// Handwritten x86-64 kernels.
+    X86_64,
+}
+impl Backend {
+    pub fn available(self) -> bool {
+        match self {
+            Self::Auto | Self::Reference | Self::Rust => true,
+            Self::Arm64 => cfg!(target_arch = "aarch64"),
+            Self::X86_64 => cfg!(target_arch = "x86_64"),
+        }
+    }
+}
+
 /// Mathematical ternary weights. This enum has no target storage encoding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
 pub enum Weight {
     Negative,
     Zero,
@@ -50,6 +80,10 @@ impl TryFrom<i8> for Weight {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Error {
+    UnsupportedBackend(Backend),
+    PackedColumns(usize),
+    InvalidPackedTag { byte: usize },
+    OutputLength { expected: usize, actual: usize },
     ZeroDimension,
     ShapeOverflow,
     WeightCount { expected: usize, actual: usize },
@@ -61,6 +95,15 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::UnsupportedBackend(b) => write!(f, "backend {b:?} unavailable on this CPU"),
+            Self::PackedColumns(n) => write!(
+                f,
+                "packed width {n} must be a positive multiple of 128 up to {MAX_PACKED_COLUMNS}"
+            ),
+            Self::InvalidPackedTag { byte } => write!(f, "reserved two-bit tag in octet {byte}"),
+            Self::OutputLength { expected, actual } => {
+                write!(f, "expected {expected} output slots, got {actual}")
+            }
             Self::ZeroDimension => write!(f, "matrix dimensions must be positive"),
             Self::ShapeOverflow => write!(f, "matrix dimensions overflow the host index range"),
             Self::WeightCount { expected, actual } => {
@@ -119,7 +162,7 @@ impl Matrix {
         })
     }
 
-    /// Evaluate by subtracting, skipping, or adding each input activation.
+    /// Evaluate with automatic host dispatch and checked prefix arithmetic.
     ///
     /// No partial output is returned on failure. Inputs and matrix are immutable.
     ///
@@ -135,6 +178,59 @@ impl Matrix {
     /// # Ok::<(), Error>(())
     /// ```
     pub fn infer(&self, input: &[i64]) -> Result<Vec<i64>, Error> {
+        self.infer_with(Backend::Auto, input)
+    }
+
+    /// Choose the host kernel without doing inference.
+    pub fn selected_backend(&self, input: &[i64]) -> Result<Backend, Error> {
+        self.validate_input(input)?;
+        #[cfg(target_arch = "aarch64")]
+        {
+            // The row-tail workload favored Rust, while assembly reduced the
+            // cost of small 3x3 and checked wide-input workloads.
+            let vector_shape = self.rows.is_multiple_of(4) && self.columns.is_multiple_of(32);
+            if !vector_shape
+                && (16..=16_777_215).contains(&self.columns)
+                && input.iter().all(|&x| i8::try_from(x).is_ok())
+            {
+                return Ok(Backend::Rust);
+            }
+            Ok(Backend::Arm64)
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            Ok(Backend::X86_64)
+        }
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            Ok(Backend::Rust)
+        }
+    }
+
+    /// A forced backend never substitutes a different CPU architecture.
+    pub fn infer_with(&self, backend: Backend, input: &[i64]) -> Result<Vec<i64>, Error> {
+        self.validate_input(input)?;
+        let choice = if backend == Backend::Auto {
+            self.selected_backend(input)?
+        } else {
+            backend
+        };
+        match choice {
+            Backend::Reference => self.reference_infer(input),
+            #[cfg(target_arch = "aarch64")]
+            Backend::Rust => self.infer_fast_rust(input),
+            #[cfg(not(target_arch = "aarch64"))]
+            Backend::Rust => self.infer_scalar(input),
+            #[cfg(target_arch = "aarch64")]
+            Backend::Arm64 => self.infer_asm(input),
+            #[cfg(target_arch = "x86_64")]
+            Backend::X86_64 => x86::infer(self, input),
+            _ => Err(Error::UnsupportedBackend(choice)),
+        }
+    }
+
+    /// Original portable add, skip and subtract implementation.
+    pub fn infer_scalar(&self, input: &[i64]) -> Result<Vec<i64>, Error> {
         self.validate_input(input)?;
         let mut output = Vec::with_capacity(self.rows);
         for (row, weights) in self.weights.chunks_exact(self.columns).enumerate() {
@@ -186,3 +282,8 @@ impl Matrix {
         Ok(())
     }
 }
+
+#[cfg(target_arch = "aarch64")]
+mod arm64;
+#[cfg(target_arch = "x86_64")]
+mod x86;
