@@ -5,7 +5,9 @@ use trinarymatrix::{Error, Matrix};
 
 fn compare(matrix: &Matrix, input: &[i64]) {
     let expected = matrix.reference_infer(input);
-    assert_eq!(matrix.infer_scalar(input), expected, "original");
+    #[expect(deprecated, reason = "compare the archived scalar algorithm")]
+    let original = matrix.infer_scalar(input);
+    assert_eq!(original, expected, "original");
     assert_eq!(matrix.infer_fast_rust(input), expected, "optimized Rust");
     assert_eq!(matrix.infer_asm(input), expected, "assembly");
 }
